@@ -196,28 +196,85 @@ ax.grid(True)
 plt.tight_layout(); plt.savefig('Q1f_psd.png', dpi=120); plt.show()
 print(f"[1f] SNDR={SNDR_1f:.2f} dB  ENOB={ENOB_1f:.2f} bits  (ideal 3-bit → {6.02*3+1.76:.1f} dB)")
 
-# ── 1g: 50-run Monte Carlo SNDR / ENOB ───────────────────────────────────────
-def _flash_sndr(vin_s, seed=None):
-    d  = (flash_nonideal(vin_s, seed=seed, random_per_cmp=True)
-          if seed is not None else flash_ideal(vin_s))
+# ── 1g: 50-run Monte Carlo SNDR/ENOB – WITH vs WITHOUT redundancy ─────────────
+# With redundancy:    7 comparators (3-bit sub-ADC), VLSB = VFS/8, 8 output levels
+# Without redundancy: 3 comparators (2-bit sub-ADC), VLSB = VFS/4, 4 output levels
+# Same random non-ideality magnitude applied to each comparator in both cases.
+# The extra comparators in the redundant architecture mean:
+#   (a) finer quantization → higher baseline SNDR
+#   (b) each comparator's offset affects a narrower input slice → less SNDR spread
+
+VREF_NR_1g = np.array([VFS / 4, VFS / 2, 3 * VFS / 4])   # 3-comp, no redundancy
+VLSB_NR_1g = VFS / 4
+
+
+def _sndr_redund(vin_s, seed=None):
+    """7-comp WITH redundancy: full 3-bit output (8 levels)."""
+    d = (flash_nonideal(vin_s, seed=seed, random_per_cmp=True)
+         if seed is not None else flash_ideal(vin_s))
     _, ps = compute_psd((d + 0.5) * VLSB_FL)
     return sndr_from_psd(ps)
 
-sndr_mc = [_flash_sndr(vin_tone, seed=s) for s in range(50)]
-sndr_id  = _flash_sndr(vin_tone)
-enob_mc  = [(s - 1.76) / 6.02 for s in sndr_mc]
-enob_id  = (sndr_id - 1.76) / 6.02
 
-fig, axes = plt.subplots(1, 2, figsize=(11, 4))
-axes[0].hist(sndr_mc, bins=12, color='steelblue', edgecolor='k')
-axes[0].axvline(sndr_id, color='r', lw=2, label=f'Ideal = {sndr_id:.1f} dB')
-axes[0].set_xlabel('SNDR (dB)'); axes[0].set_title('1g – SNDR Histogram (50 MC)')
-axes[0].legend(); axes[0].grid(True)
-axes[1].hist(enob_mc, bins=12, color='coral', edgecolor='k')
-axes[1].axvline(enob_id, color='r', lw=2, label=f'Ideal = {enob_id:.2f} bits')
+def _sndr_noredund(vin_s, seed=None):
+    """3-comp WITHOUT redundancy: 2-bit output (4 levels)."""
+    d = (flash_nonideal(vin_s, vref=VREF_NR_1g, seed=seed, random_per_cmp=True)
+         if seed is not None else flash_ideal(vin_s, vref=VREF_NR_1g))
+    _, ps = compute_psd((d + 0.5) * VLSB_NR_1g)
+    return sndr_from_psd(ps)
+
+
+sndr_mc_r  = [_sndr_redund(vin_tone,   seed=s) for s in range(50)]
+sndr_mc_nr = [_sndr_noredund(vin_tone, seed=s) for s in range(50)]
+sndr_id_r  = _sndr_redund(vin_tone)
+sndr_id_nr = _sndr_noredund(vin_tone)
+enob_mc_r  = [(s - 1.76) / 6.02 for s in sndr_mc_r]
+enob_mc_nr = [(s - 1.76) / 6.02 for s in sndr_mc_nr]
+enob_id_r  = (sndr_id_r  - 1.76) / 6.02
+enob_id_nr = (sndr_id_nr - 1.76) / 6.02
+
+fig, axes = plt.subplots(1, 2, figsize=(13, 5))
+axes[0].hist(sndr_mc_r,  bins=12, alpha=0.7, color='steelblue',   edgecolor='k', label='With redundancy (7 comp)')
+axes[0].hist(sndr_mc_nr, bins=12, alpha=0.7, color='darkorange',  edgecolor='k', label='No redundancy (3 comp)')
+axes[0].axvline(sndr_id_r,  color='navy',        lw=2, ls='--', label=f'Ideal (redund)    = {sndr_id_r:.1f} dB')
+axes[0].axvline(sndr_id_nr, color='saddlebrown', lw=2, ls='--', label=f'Ideal (no redund) = {sndr_id_nr:.1f} dB')
+axes[0].set_xlabel('SNDR (dB)'); axes[0].set_title('1g – SNDR Histogram (50 MC runs)')
+axes[0].legend(fontsize=7); axes[0].grid(True)
+
+axes[1].hist(enob_mc_r,  bins=12, alpha=0.7, color='steelblue',  edgecolor='k', label='With redundancy')
+axes[1].hist(enob_mc_nr, bins=12, alpha=0.7, color='darkorange', edgecolor='k', label='No redundancy')
+axes[1].axvline(enob_id_r,  color='navy',        lw=2, ls='--', label=f'Ideal (redund)    = {enob_id_r:.2f} bits')
+axes[1].axvline(enob_id_nr, color='saddlebrown', lw=2, ls='--', label=f'Ideal (no redund) = {enob_id_nr:.2f} bits')
 axes[1].set_xlabel('ENOB (bits)'); axes[1].set_title('1g – ENOB Histogram')
-axes[1].legend(); axes[1].grid(True)
+axes[1].legend(fontsize=7); axes[1].grid(True)
 plt.tight_layout(); plt.savefig('Q1g_mc_hist.png', dpi=120); plt.show()
+
+# DNL / INL comparison (offset-only, same seed as 1e)
+np.random.seed(0)
+voff_nr_1g = np.random.uniform(-0.05 * VFS, 0.05 * VFS, 3)
+d_nr_1g    = flash_nonideal(vin_sweep, vref=VREF_NR_1g, voffset=voff_nr_1g)
+cnt_nr_1g  = np.array([np.sum(d_nr_1g == c) for c in range(4)], dtype=float)
+dnl_nr_1g  = cnt_nr_1g * 4 / N_PT - 1.0
+inl_nr_1g  = np.cumsum(dnl_nr_1g)
+
+fig, axes = plt.subplots(2, 2, figsize=(12, 8))
+fig.suptitle('1g – DNL/INL: With Redundancy (7 comp) vs Without (3 comp)', fontsize=12)
+axes[0, 0].bar(range(N_CODES), dnl, color='steelblue', edgecolor='k')
+axes[0, 0].axhline(0, color='r', lw=1); axes[0, 0].set_title('DNL – With Redundancy')
+axes[0, 0].set_xlabel('Code'); axes[0, 0].set_ylabel('DNL (LSB)'); axes[0, 0].grid(True)
+axes[0, 1].bar(range(N_CODES), inl, color='steelblue', edgecolor='k')
+axes[0, 1].axhline(0, color='r', lw=1); axes[0, 1].set_title('INL – With Redundancy')
+axes[0, 1].set_xlabel('Code'); axes[0, 1].set_ylabel('INL (LSB)'); axes[0, 1].grid(True)
+axes[1, 0].bar(range(4), dnl_nr_1g, color='darkorange', edgecolor='k')
+axes[1, 0].axhline(0, color='r', lw=1); axes[1, 0].set_title('DNL – No Redundancy')
+axes[1, 0].set_xlabel('Code'); axes[1, 0].set_ylabel('DNL (LSB)'); axes[1, 0].grid(True)
+axes[1, 1].bar(range(4), inl_nr_1g, color='darkorange', edgecolor='k')
+axes[1, 1].axhline(0, color='r', lw=1); axes[1, 1].set_title('INL – No Redundancy')
+axes[1, 1].set_xlabel('Code'); axes[1, 1].set_ylabel('INL (LSB)'); axes[1, 1].grid(True)
+plt.tight_layout(); plt.savefig('Q1g_dnl_inl_comparison.png', dpi=120); plt.show()
+
+print(f"[1g] With redundancy:    SNDR mean={np.mean(sndr_mc_r):.1f} dB  std={np.std(sndr_mc_r):.2f} dB  ENOB={np.mean(enob_mc_r):.2f}")
+print(f"[1g] Without redundancy: SNDR mean={np.mean(sndr_mc_nr):.1f} dB  std={np.std(sndr_mc_nr):.2f} dB  ENOB={np.mean(enob_mc_nr):.2f}")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # SECTION 2 – 2.5-bit MDAC (with redundancy)
