@@ -1,0 +1,17 @@
+# Generated figures (reproducible from script)
+*.png
+*.jpg
+*.svg
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Backup folders
+backup/
