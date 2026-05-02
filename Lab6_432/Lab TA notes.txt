@@ -1,0 +1,26 @@
+Part 1 lab notes
+Pipeline Calibration:
+
+
+Non idealities, offset error of flash adc.
+
+ex	 +    20mV    - 20mV
+
+-Vref/4 + offset[0] + Knob[0]
+
+0 + offset[1] + Knob[1]
+
++Vref/4 + offset[2] + Knob[2]
+
+
+Vin -> Gain -> Vout
+
+Vout = Gain(1 + alpha + beta)Vin
+
+
+Can validate by using a sanity check on a no noise or ideal system, should see a very minimal drop in SNDR, very useful to make 
+sure at least some logic is correct. Calculate SNDR based on ENOB for another sanity check.
+
+Before calibration, make all idealities 0, consider 5% gain error, and 13mV for offset error, sweep each one, u need to see a curve witha  peak, if you see a system with this behavior you are able to calibrate your system. When u sweep your Knobs, and u see ur sndr pesk that means ur knobs are good.
+
+Suggested to use Q table or Q learning for reinforcement learning. For agentic ai maybe can yous beamforming, we can do any algorithm we want, but beamforming should be good for agantic ai. 
